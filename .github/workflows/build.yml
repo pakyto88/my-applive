@@ -27,6 +27,59 @@ jobs:
       - name: Crea la base Android
         run: flutter create . --platforms=android --project-name mia_iptv --org it.miaiptv
 
+      - name: Abilita il core library desugaring Android
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+
+          app_dir = Path("android/app")
+          kts = app_dir / "build.gradle.kts"
+          groovy = app_dir / "build.gradle"
+
+          if kts.exists():
+              path = kts
+              text = path.read_text()
+              if "isCoreLibraryDesugaringEnabled" not in text:
+                  text += '''
+
+          android {
+              compileOptions {
+                  isCoreLibraryDesugaringEnabled = true
+              }
+          }
+          '''
+              if "desugar_jdk_libs" not in text:
+                  text += '''
+
+          dependencies {
+              coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+          }
+          '''
+              path.write_text(text)
+          elif groovy.exists():
+              path = groovy
+              text = path.read_text()
+              if "coreLibraryDesugaringEnabled" not in text:
+                  text += '''
+
+          android {
+              compileOptions {
+                  coreLibraryDesugaringEnabled true
+              }
+          }
+          '''
+              if "desugar_jdk_libs" not in text:
+                  text += '''
+
+          dependencies {
+              coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+          }
+          '''
+              path.write_text(text)
+          else:
+              raise RuntimeError("Android app build.gradle or build.gradle.kts not found")
+          PY
+
       - name: Inserisci il mio progetto
         run: |
           if [ -f progetto.zip ]; then unzip -o progetto.zip; fi
