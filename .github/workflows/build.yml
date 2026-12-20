@@ -1,62 +1,79 @@
-      - name: Abilita core library desugaring
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Crea la base Android
+        run: flutter create . --platforms=android --project-name mia_iptv --org it.miaiptv
+
+      - name: Inserisci il mio progetto
         run: |
-          python3 <<'PY'
-          from pathlib import Path
+          if [ -f progetto.zip ]; then unzip -o progetto.zip; fi
 
-          app_dir = Path("android/app")
+      - name: Permessi di rete, installazione e nome app
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application#' $M
+          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $M
+          sed -i 's#android:label="[^"]*"#android:label="Mia IPTV"#' $M
 
-          groovy = app_dir / "build.gradle"
-          kotlin = app_dir / "build.gradle.kts"
+      - run: flutter pub get
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
 
-          if groovy.exists():
-              path = groovy
-              compile_property = "coreLibraryDesugaringEnabled true"
-              dependency = "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
-          elif kotlin.exists():
-              path = kotlin
-              compile_property = "isCoreLibraryDesugaringEnabled = true"
-              dependency = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
-          else:
-              raise RuntimeError("android/app/build.gradle(.kts) not found")
+      - name: Firma con la mia chiave
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ -z "$KS_PASS" ]; then
+            echo "Manca il segreto KEYSTORE_PASSWORD: resto con la firma di prova"
+            exit 0
+          fi
+          if [ -f signing/my.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KS_PASS -in signing/my.jks.enc -out $RUNNER_TEMP/my.jks
+          else
+            keytool -genkeypair -keystore $RUNNER_TEMP/my.jks -alias mia -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Mia IPTV"
+            mkdir -p signing
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KS_PASS -in $RUNNER_TEMP/my.jks -out signing/my.jks.enc
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add signing/my.jks.enc
+            git commit -m "Chiave di firma (cifrata)"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          $AS sign --ks $RUNNER_TEMP/my.jks --ks-key-alias mia --ks-pass env:KS_PASS --key-pass env:KS_PASS $APK
+          $AS verify $APK
 
-          text = path.read_text()
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk mia-iptv.apk
+          gh release create "v${{ github.run_number }}" mia-iptv.apk --title "Build ${{ github.run_number }}" --notes "Versione automatica"
 
-          android_start = text.find("android {")
-          if android_start == -1:
-              raise RuntimeError("android block not found")
-
-          compile_start = text.find("compileOptions {", android_start)
-          compile_property_name = compile_property.split()[0]
-
-          if compile_start == -1:
-              brace = text.find("{", android_start)
-              if groovy.exists():
-                  compile_block = (
-                      "\n    compileOptions {\n"
-                      "        coreLibraryDesugaringEnabled true\n"
-                      "        sourceCompatibility JavaVersion.VERSION_17\n"
-                      "        targetCompatibility JavaVersion.VERSION_17\n"
-                      "    }\n"
-                  )
-              else:
-                  compile_block = (
-                      "\n    compileOptions {\n"
-                      "        isCoreLibraryDesugaringEnabled = true\n"
-                      "        sourceCompatibility = JavaVersion.VERSION_17\n"
-                      "        targetCompatibility = JavaVersion.VERSION_17\n"
-                      "    }\n"
-                  )
-              text = text[:brace + 1] + compile_block + text[brace + 1:]
-          elif compile_property_name not in text[compile_start:text.find("}", compile_start) + 1]:
-              brace = text.find("{", compile_start)
-              text = text[:brace + 1] + "\n        " + compile_property + text[brace + 1:]
-
-          if "desugar_jdk_libs" not in text:
-              dependencies_start = text.find("dependencies {")
-              if dependencies_start == -1:
-                  raise RuntimeError("dependencies block not found")
-              brace = text.find("{", dependencies_start)
-              text = text[:brace + 1] + "\n    " + dependency + text[brace + 1:]
-
-          path.write_text(text)
-          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: build/app/outputs/flutter-apk/app-release.apk
