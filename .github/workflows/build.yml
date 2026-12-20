@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,15 +31,47 @@ jobs:
         run: |
           if [ -f progetto.zip ]; then unzip -o progetto.zip; fi
 
-      - name: Permessi di rete e nome app
+      - name: Permessi di rete, installazione e nome app
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application#' $M
           sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $M
           sed -i 's#android:label="[^"]*"#android:label="Mia IPTV"#' $M
 
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Firma con la mia chiave
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ -z "$KS_PASS" ]; then
+            echo "Manca il segreto KEYSTORE_PASSWORD: resto con la firma di prova"
+            exit 0
+          fi
+          if [ -f signing/my.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KS_PASS -in signing/my.jks.enc -out $RUNNER_TEMP/my.jks
+          else
+            keytool -genkeypair -keystore $RUNNER_TEMP/my.jks -alias mia -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Mia IPTV"
+            mkdir -p signing
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KS_PASS -in $RUNNER_TEMP/my.jks -out signing/my.jks.enc
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add signing/my.jks.enc
+            git commit -m "Chiave di firma (cifrata)"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
+          AS=$(ls $ANDROID_HOME/build-tools/*/ apksigner | sort -V | tail -1)
+          $AS sign --ks $RUNNER_TEMP/my.jks --ks-key-alias mia --ks-pass env:KS_PASS --key-pass env:KS_PASS $APK
+          $AS verify $APK
+
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk mia-iptv.apk
+          gh release create "v${{ github.run_number }}" mia-iptv.apk --title "Build ${{ github.run_number }}" --notes "Versione automatica"
 
       - uses: actions/upload-artifact@v4
         with:
