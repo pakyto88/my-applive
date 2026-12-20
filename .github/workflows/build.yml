@@ -1,4 +1,4 @@
-name: Build APK
+Name: Build APK
 
 on:
   workflow_dispatch:
@@ -30,6 +30,53 @@ jobs:
       - name: Inserisci il mio progetto
         run: |
           if [ -f progetto.zip ]; then unzip -o progetto.zip; fi
+
+      - name: Abilita core library desugaring per ota_update
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          for name in ("android/app/build.gradle.kts", "android/app/build.gradle"):
+              p = Path(name)
+              if not p.exists():
+                  continue
+              txt = p.read_text(encoding="utf-8")
+              if p.suffix == ".kts":
+                  if "isCoreLibraryDesugaringEnabled" not in txt:
+                      if "compileOptions {" in txt:
+                          txt = txt.replace(
+                              "compileOptions {",
+                              "compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
+                              1,
+                          )
+                      elif "android {" in txt:
+                          txt = txt.replace(
+                              "android {",
+                              "android {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }",
+                              1,
+                          )
+                  if "desugar_jdk_libs" not in txt:
+                      txt += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              else:
+                  if "coreLibraryDesugaringEnabled" not in txt:
+                      if "compileOptions {" in txt:
+                          txt = txt.replace(
+                              "compileOptions {",
+                              "compileOptions {\n        coreLibraryDesugaringEnabled true",
+                              1,
+                          )
+                      elif "android {" in txt:
+                          txt = txt.replace(
+                              "android {",
+                              "android {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }",
+                              1,
+                          )
+                  if "desugar_jdk_libs" not in txt:
+                      txt += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+              p.write_text(txt, encoding="utf-8")
+              print(f"Aggiornato {name}")
+              break
+          EOF
 
       - name: Permessi di rete, installazione e nome app
         run: |
