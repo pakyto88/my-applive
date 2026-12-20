@@ -62,7 +62,7 @@ jobs:
             git commit -m "Chiave di firma (cifrata)"
             git push origin HEAD:${{ github.ref_name }}
           fi
-          AS=$(ls $ANDROID_HOME/build-tools/*/ apksigner | sort -V | tail -1)
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
           $AS sign --ks $RUNNER_TEMP/my.jks --ks-key-alias mia --ks-pass env:KS_PASS --key-pass env:KS_PASS $APK
           $AS verify $APK
 
