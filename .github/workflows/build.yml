@@ -88,6 +88,7 @@ jobs:
       - name: Configura Android TV (banner e LEANBACK_LAUNCHER)
         run: |
           python3 - <<'PY'
+          import re
           from pathlib import Path
 
           banner = Path("android/app/src/main/res/drawable/tv_banner.xml")
@@ -118,11 +119,14 @@ jobs:
                   1,
               )
 
-          leanback = '<category android:name="android.intent.category.LEANBACK_LAUNCHER" />'
+          leanback = '<category android:name="android.intent.category.LEANBACK_LAUNCHER"/>'
           if "LEANBACK_LAUNCHER" not in text:
-              target = '<category android:name="android.intent.category.LAUNCHER" />'
-              if target in text:
-                  text = text.replace(target, target + "\n                " + leanback, 1)
+              text, n = re.subn(
+                  r'<category android:name="android\.intent\.category\.LAUNCHER"\s*/>',
+                  lambda m: m.group(0) + "\n                " + leanback,
+                  text, count=1)
+              if n == 0:
+                  raise SystemExit("Categoria LAUNCHER non trovata nel manifest")
 
           manifest.write_text(text, encoding="utf-8")
           PY
