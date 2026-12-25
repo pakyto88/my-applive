@@ -85,6 +85,48 @@ jobs:
           sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $M
           sed -i 's#android:label="[^"]*"#android:label="Mia IPTV"#' $M
 
+      - name: Configura Android TV (banner e LEANBACK_LAUNCHER)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          banner = Path("android/app/src/main/res/drawable/tv_banner.xml")
+          banner.parent.mkdir(parents=True, exist_ok=True)
+          banner.write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<shape xmlns:android="http://schemas.android.com/apk/res/android"\n'
+              '    android:shape="rectangle">\n'
+              '    <solid android:color="#6C5CE7" />\n'
+              '</shape>\n',
+              encoding="utf-8",
+          )
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+
+          features = (
+              '    <uses-feature android:name="android.software.leanback" android:required="false" />\n'
+              '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n'
+          )
+          if "android.software.leanback" not in text and "<application" in text:
+              text = text.replace("<application", features + "    <application", 1)
+
+          if 'android:banner=' not in text and "<application" in text:
+              text = text.replace(
+                  "<application",
+                  '<application android:banner="@drawable/tv_banner"',
+                  1,
+              )
+
+          leanback = '<category android:name="android.intent.category.LEANBACK_LAUNCHER" />'
+          if "LEANBACK_LAUNCHER" not in text:
+              target = '<category android:name="android.intent.category.LAUNCHER" />'
+              if target in text:
+                  text = text.replace(target, target + "\n                " + leanback, 1)
+
+          manifest.write_text(text, encoding="utf-8")
+          PY
+
       - name: Configura il provider per installare gli APK
         run: |
           python3 - <<'PY'
