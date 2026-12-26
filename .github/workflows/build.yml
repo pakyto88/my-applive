@@ -131,6 +131,18 @@ jobs:
           manifest.write_text(text, encoding="utf-8")
           PY
 
+      - name: Immagini di banner e icona
+        run: |
+          RES=android/app/src/main/res
+          if [ -f banner.png ]; then
+            mkdir -p $RES/drawable-xhdpi
+            cp banner.png $RES/drawable-xhdpi/tv_banner.png
+            rm -f $RES/drawable/tv_banner.xml
+          fi
+          if [ -f icon.png ]; then
+            for d in $RES/mipmap-*dpi; do cp icon.png $d/ic_launcher.png; done
+          fi
+
       - name: Configura il provider per installare gli APK
         run: |
           python3 - <<'PY'
