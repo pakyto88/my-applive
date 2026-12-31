@@ -1,4 +1,4 @@
-name: Build MaxApp APK
+name: Build MaxAppTV APK
 
 on:
   workflow_dispatch:
@@ -34,7 +34,7 @@ jobs:
             unzip -o progetto.zip
           fi
 
-      - name: Configura gli asset MaxApp
+      - name: Configura gli asset MaxAppTV
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -137,12 +137,12 @@ jobs:
 
           s = re.sub(
               r'android:label="[^"]*"',
-              'android:label="MaxApp"',
+              'android:label="MaxAppTV"',
               s
           )
 
           if 'android:label=' not in s:
-              s = s.replace('<application', '<application android:label="MaxApp"', 1)
+              s = s.replace('<application', '<application android:label="MaxAppTV"', 1)
 
           if 'android:usesCleartextTraffic=' not in s:
               s = s.replace(
@@ -204,7 +204,7 @@ jobs:
           )
           PY
 
-      - name: Installa banner e icona MaxApp
+      - name: Installa banner e icona MaxAppTV
         run: |
           RES=android/app/src/main/res
 
@@ -234,7 +234,7 @@ jobs:
       - name: Controlla le dipendenze
         run: flutter pub get
 
-      - name: Compila APK MaxApp
+      - name: Compila APK MaxAppTV
         run: flutter build apk --release --build-number=${{ github.run_number }}
 
       - name: Firma con la mia chiave
@@ -264,7 +264,7 @@ jobs:
               -validity 10000 \
               -storepass "$KS_PASS" \
               -keypass "$KS_PASS" \
-              -dname "CN=MaxApp"
+              -dname "CN=MaxAppTV"
 
             openssl enc -aes-256-cbc -pbkdf2 -salt \
               -pass env:KS_PASS \
@@ -274,7 +274,7 @@ jobs:
             git config user.name "github-actions"
             git config user.email "actions@github.com"
             git add signing/my.jks.enc
-            git commit -m "Chiave MaxApp cifrata"
+            git commit -m "Chiave MaxAppTV cifrata"
             git push origin HEAD:${{ github.ref_name }}
           fi
 
@@ -289,17 +289,17 @@ jobs:
 
           "$AS" verify "$APK"
 
-      - name: Pubblica la release MaxApp
+      - name: Pubblica la release MaxAppTV
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk MaxApp.apk
+          cp build/app/outputs/flutter-apk/app-release.apk MaxAppTV.apk
 
-          gh release create "v${{ github.run_number }}" MaxApp.apk \
-            --title "MaxApp Build ${{ github.run_number }}" \
-            --notes "Nuova versione di MaxApp"
+          gh release create "v${{ github.run_number }}" MaxAppTV.apk \
+            --title "MaxAppTV Build ${{ github.run_number }}" \
+            --notes "Nuova versione di MaxAppTV"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MaxApp-release
+          name: MaxAppTV-release
           path: build/app/outputs/flutter-apk/app-release.apk
